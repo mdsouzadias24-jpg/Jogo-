@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pinscher Astronauta</title>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--space:#0b1030;--cream:#f3ecdc;--fire:#ff6b35;--tan:#c97b3a;--cyan:#4ee1ff;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--space);color:var(--cream);font-family:'Nunito',system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+/* Subconjunto das classes do Bootstrap (o CSS hospedado do Bootstrap não carrega em páginas publicadas) */
+.d-flex{display:flex}.d-none{display:none!important}.justify-content-between{justify-content:space-between}
+.justify-content-center{justify-content:center}.align-items-center{align-items:center}.gap-2{gap:.5rem}.gap-3{gap:1rem}
+.text-center{text-align:center}.p-3{padding:1rem}.mb-2{margin-bottom:.5rem}.mb-3{margin-bottom:1rem}.mb-4{margin-bottom:1.5rem}
+.position-fixed{position:fixed}.w-100{width:100%}.fw-bold{font-weight:800}
+.badge{display:inline-block;padding:.45em .9em;border-radius:999px;background:rgba(11,16,48,.7);border:2px solid var(--cream);font-weight:800;font-size:1rem}
+.badge-fire{border-color:var(--fire);color:var(--fire)}
+.card{background:rgba(11,16,48,.85);backdrop-filter:blur(6px);border:2px solid var(--cream);border-radius:20px;padding:1.6rem 1.4rem;max-width:420px;width:calc(100% - 2rem)}
+.btn{display:inline-block;border:0;border-radius:12px;padding:.8rem 1.8rem;font:inherit;font-weight:800;font-size:1.15rem;cursor:pointer}
+.btn-warning{background:var(--fire);color:#1a0c05}
+.btn-warning:hover{background:#ff8656}
+.btn:focus-visible{outline:3px solid var(--cyan);outline-offset:3px}
+.text-muted{color:#a9b0d6}
+/* Jogo */
+#hud{top:0;left:0;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 0;pointer-events:none}
+#lives{color:#ff5470;letter-spacing:.15em}
+#ov{inset:0;background:rgba(5,8,24,.5)}
+h1{font-family:'Bungee',Impact,sans-serif;font-weight:400;color:var(--fire);font-size:2.1rem;line-height:1.05;margin:0 0 .6rem}
+p{margin:0 0 .8rem;line-height:1.45}
+kbd{background:#1b2358;border-radius:6px;padding:.1em .45em;border:1px solid #3a4590}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" class="position-fixed w-100 d-flex justify-content-between gap-2">
+  <span class="badge">Pontos <span id="score">0</span></span>
+  <span class="badge" id="lives">♥♥♥</span>
+  <span class="badge badge-fire">Recorde <span id="best">0</span></span>
+</div>
+<div id="ov" class="position-fixed d-flex justify-content-center align-items-center">
+  <div class="card text-center">
+    <h1 id="t">Pinscher Astronauta</h1>
+    <p id="d">Pilote o foguete pelo cinturão de asteroides. Colete ossos e destrua as rochas com o laser.</p>
+    <p class="text-muted"><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> ou <kbd>WASD</kbd> movem · <kbd>Espaço</kbd> atira<br>No celular: arraste para mover, o laser dispara sozinho.</p>
+    <button id="go" class="btn btn-warning">Decolar</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const ren=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});
+ren.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();scene.fog=new THREE.Fog(0x0b1030,35,95);
+const cam=new THREE.PerspectiveCamera(60,1,.1,200);
+let bx=6,by=3.2;
+function rs(){const w=innerWidth,h=innerHeight;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();bx=Math.min(6.5,5.5*cam.aspect-1);}
+addEventListener('resize',rs);rs();
+scene.add(new THREE.HemisphereLight(0xaad4ff,0x331a44,1.1));
+const dl=new THREE.DirectionalLight(0xffffff,1.1);dl.position.set(5,8,6);scene.add(dl);
+const M=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.55,metalness:.1},o||{}));
+const mesh=(g,m,x=0,y=0,z=0)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);return o;};
+
+// Estrelas
+const N=1000,sp=new Float32Array(N*3);
+for(let i=0;i<N;i++){sp[i*3]=(Math.random()-.5)*120;sp[i*3+1]=(Math.random()-.5)*70;sp[i*3+2]=-160+Math.random()*170;}
+const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.BufferAttribute(sp,3));
+scene.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0xffffff,size:.28,fog:false})));
+
+// Foguete
+const rocket=new THREE.Group();
+const body=mesh(new THREE.CylinderGeometry(.55,.55,3,24),M(0xf3ecdc));body.rotation.x=Math.PI/2;rocket.add(body);
+const nose=mesh(new THREE.ConeGeometry(.55,1.3,24),M(0xff6b35),0,0,-2.15);nose.rotation.x=-Math.PI/2;rocket.add(nose);
+rocket.add(mesh(new THREE.TorusGeometry(.56,.08,8,24),M(0xff6b35),0,0,-.9));
+rocket.add(mesh(new THREE.TorusGeometry(.56,.08,8,24),M(0xff6b35),0,0,.5));
+for(let i=0;i<3;i++){const w=new THREE.Group();w.rotation.z=i*Math.PI*2/3;w.add(mesh(new THREE.BoxGeometry(.1,.95,.95),M(0xff6b35),0,.72,1.05));rocket.add(w);}
+const noz=mesh(new THREE.CylinderGeometry(.3,.42,.4,16),M(0x333a5c),0,0,1.65);noz.rotation.x=Math.PI/2;rocket.add(noz);
+const flame=mesh(new THREE.ConeGeometry(.3,1.6,16),new THREE.MeshBasicMaterial({color:0xffb040}),0,0,2.6);flame.rotation.x=Math.PI/2;rocket.add(flame);
+const core=mesh(new THREE.ConeGeometry(.15,1.1,12),new THREE.MeshBasicMaterial({color:0xffffff}),0,0,2.3);core.rotation.x=Math.PI/2;rocket.add(core);
+
+// Cachorro pinscher preto astronauta (olhando para a câmera)
+const dog=new THREE.Group();dog.position.set(0,1,.5);
+const black=M(0x0d0d10,{roughness:.35}),tanM=M(0xc97b3a),white=M(0xffffff);
+dog.add(mesh(new THREE.CylinderGeometry(.36,.44,.75,16),white,0,-.3,0));
+dog.add(mesh(new THREE.BoxGeometry(.6,.7,.3),M(0x8890b8),0,-.25,-.4));
+const head=mesh(new THREE.SphereGeometry(.42,24,18),black,0,.35,0);head.scale.set(1,.95,1.05);dog.add(head);
+dog.add(mesh(new THREE.BoxGeometry(.26,.22,.4),black,0,.24,.42));
+dog.add(mesh(new THREE.SphereGeometry(.07,12,10),M(0x000000,{roughness:.1}),0,.31,.63));
+dog.add(mesh(new THREE.BoxGeometry(.22,.07,.2),tanM,0,.12,.4));
+for(const s of [-1,1]){
+  dog.add(mesh(new THREE.SphereGeometry(.09,12,10),white,s*.17,.45,.34));
+  dog.add(mesh(new THREE.SphereGeometry(.05,10,8),new THREE.MeshBasicMaterial({color:0}),s*.17,.45,.42));
+  dog.add(mesh(new THREE.SphereGeometry(.055,10,8),tanM,s*.17,.6,.33));
+  dog.add(mesh(new THREE.SphereGeometry(.08,10,8),tanM,s*.25,.18,.3));
+  const arm=mesh(new THREE.CylinderGeometry(.11,.11,.6,12),white,s*.52,-.25,.1);arm.rotation.z=s*.7;dog.add(arm);
+  dog.add(mesh(new THREE.SphereGeometry(.13,12,10),M(0xff6b35),s*.74,-.5,.1));
+}
+const earL=mesh(new THREE.ConeGeometry(.15,.55,4),black,-.26,.85,0),earR=mesh(new THREE.ConeGeometry(.15,.55,4),black,.26,.85,0);
+earL.rotation.z=.2;earR.rotation.z=-.2;dog.add(earL,earR);
+const helmet=mesh(new THREE.SphereGeometry(.8,24,18),new THREE.MeshPhysicalMaterial({color:0x9fe8ff,transparent:true,opacity:.2,roughness:.05,depthWrite:false}),0,.5,0);dog.add(helmet);
+dog.add(mesh(new THREE.TorusGeometry(.5,.07,8,20),M(0xc5cbe8),0,.0,0)).rotation=new THREE.Euler(Math.PI/2,0,0);
+rocket.add(dog);scene.add(rocket);
+
+// Estado
+let state='menu',score=0,lives=3,speed=14,t=0,spT=0,bnT=0,fT=0,inv=0,shake=0,tx=0,ty=0,hold=false,best=0;
+try{best=+localStorage.getItem('pinscher-best')||0}catch(e){}
+$('best').textContent=best;
+const ast=[],bones=[],lasers=[],parts=[];
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')e.preventDefault();});
+addEventListener('keyup',e=>keys[e.code]=false);
+const cv=$('c');
+function pt(e){if(state!=='play')return;tx=(e.clientX/innerWidth*2-1)*bx;ty=-(e.clientY/innerHeight*2-1)*by*1.15;}
+cv.addEventListener('pointermove',pt);
+cv.addEventListener('pointerdown',e=>{hold=true;pt(e)});
+addEventListener('pointerup',()=>hold=false);
+
+// Som
+let ac;
+function beep(f,d=.1,ty='square',v=.04){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type=ty;o.frequency.value=f;g.gain.value=v;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}
+
+// Objetos
+const astG=new THREE.IcosahedronGeometry(1,0),astM=M(0x7d7468,{flatShading:true,roughness:.9});
+function spawnAst(){const s=.6+Math.random()*1,m=mesh(astG,astM,(Math.random()*2-1)*bx*1.1,(Math.random()*2-1)*by*1.1,-90);m.scale.setScalar(s);m.userData={s,r:[Math.random()*2,Math.random()*2]};scene.add(m);ast.push(m);}
+const boneM=M(0xfff6dd,{emissive:0x554422});
+function spawnBone(){const g=new THREE.Group();const c=mesh(new THREE.CylinderGeometry(.09,.09,.7,8),boneM);c.rotation.z=Math.PI/2;g.add(c);
+  for(const x of [-.35,.35])for(const y of [-.08,.08])g.add(mesh(new THREE.SphereGeometry(.12,8,8),boneM,x,y,0));
+  g.position.set((Math.random()*2-1)*bx,(Math.random()*2-1)*by,-90);scene.add(g);bones.push(g);}
+const lasG=new THREE.CylinderGeometry(.06,.06,1.4,6),lasM=new THREE.MeshBasicMaterial({color:0x4ee1ff});
+function shoot(){for(const s of [-.45,.45]){const l=mesh(lasG,lasM,rocket.position.x+s,rocket.position.y,rocket.position.z-1.5);l.rotation.x=Math.PI/2;scene.add(l);lasers.push(l);}beep(880,.07,'sawtooth',.02);}
+const pG=new THREE.BoxGeometry(.14,.14,.14),pMs={a:new THREE.MeshBasicMaterial({color:0xffa040}),b:new THREE.MeshBasicMaterial({color:0xfff2a0}),c:new THREE.MeshBasicMaterial({color:0x9a9080})};
+function burst(p,k,n=14){for(let i=0;i<n;i++){const m=mesh(pG,pMs[k],p.x,p.y,p.z);m.userData={v:new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(9),l:.7};scene.add(m);parts.push(m);}}
+function del(a,i){scene.remove(a[i]);a.splice(i,1);}
+function hud(){$('score').textContent=score;$('lives').textContent='♥'.repeat(lives)+'♡'.repeat(3-lives);}
+
+function start(){
+  if(!ac)try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
+  for(const a of [ast,bones,lasers,parts])while(a.length)del(a,0);
+  score=0;lives=3;speed=14;inv=0;tx=ty=0;spT=1;bnT=1;state='play';hud();$('ov').classList.add('d-none');beep(440,.2,'triangle');
+}
+function over(){
+  state='over';if(score>best){best=score;try{localStorage.setItem('pinscher-best',best)}catch(e){}}
+  $('best').textContent=best;$('t').textContent='Missão encerrada';
+  $('d').textContent='O pinscher fez '+score+' pontos. Recorde: '+best+'.';$('go').textContent='Tentar de novo';$('ov').classList.remove('d-none');
+}
+$('go').onclick=start;
+
+const clk=new THREE.Clock();
+function loop(){
+  requestAnimationFrame(loop);
+  const dt=Math.min(clk.getDelta(),.05);t+=dt;const play=state==='play';
+  const a=sg.attributes.position,v=(play?speed:6)*dt*1.3;
+  for(let i=0;i<N;i++){let z=a.getZ(i)+v;if(z>12)z-=170;a.setZ(i,z);}a.needsUpdate=true;
+
+  if(play){
+    const m=10*dt;
+    if(keys.ArrowLeft||keys.KeyA)tx-=m;if(keys.ArrowRight||keys.KeyD)tx+=m;
+    if(keys.ArrowUp||keys.KeyW)ty+=m;if(keys.ArrowDown||keys.KeyS)ty-=m;
+    tx=Math.max(-bx,Math.min(bx,tx));ty=Math.max(-by,Math.min(by,ty));
+    speed=14+Math.min(18,score/25);
+    if((spT-=dt)<=0){spawnAst();spT=Math.max(.35,1-score/600);}
+    if((bnT-=dt)<=0){spawnBone();bnT=1.6+Math.random();}
+    if((fT-=dt)<=0&&(keys.Space||hold||'ontouchstart' in window&&hold)){shoot();fT=.22;}
+  }
+  const p=rocket.position;
+  p.x+=(tx-p.x)*Math.min(1,8*dt);p.y+=(ty-p.y)*Math.min(1,8*dt)+(play?0:Math.sin(t*2)*.004);
+  rocket.rotation.z=(p.x-tx)*.18;rocket.rotation.x=(ty-p.y)*.12;
+  const f=1+Math.sin(t*40)*.15;flame.scale.set(1,f*1.2,1);core.scale.set(1,f,1);
+  dog.rotation.z=Math.sin(t*3)*.05;earL.rotation.z=.2+Math.sin(t*9)*.12;earR.rotation.z=-.2-Math.sin(t*9+1)*.12;
+  inv=Math.max(0,inv-dt);rocket.visible=inv<=0||Math.floor(inv*12)%2===0;
+
+  for(let i=ast.length-1;i>=0;i--){const o=ast[i],s=o.userData.s;o.position.z+=speed*dt;o.rotation.x+=o.userData.r[0]*dt;o.rotation.y+=o.userData.r[1]*dt;
+    if(o.position.z>12){del(ast,i);continue;}
+    if(play&&inv<=0&&o.position.distanceTo(p)<s*.95+.75){burst(o.position,'c',18);del(ast,i);lives--;inv=1.6;shake=.6;beep(120,.35,'sawtooth',.07);hud();if(lives<=0)over();continue;}
+    for(let j=lasers.length-1;j>=0;j--){if(lasers[j].position.distanceTo(o.position)<s+.4){burst(o.position,'a',16);burst(o.position,'b',6);del(lasers,j);del(ast,i);score+=5;beep(200,.15,'square',.05);hud();break;}}
+  }
+  for(let i=bones.length-1;i>=0;i--){const o=bones[i];o.position.z+=speed*dt;o.rotation.y+=3*dt;o.rotation.z+=1.5*dt;
+    if(o.position.z>12){del(bones,i);continue;}
+    if(play&&o.position.distanceTo(p)<1.3){burst(o.position,'b',12);del(bones,i);score+=10;beep(760,.12,'triangle',.06);setTimeout(()=>beep(1040,.14,'triangle',.06),80);hud();}
+  }
+  for(let i=lasers.length-1;i>=0;i--){lasers[i].position.z-=60*dt;if(lasers[i].position.z<-100)del(lasers,i);}
+  for(let i=parts.length-1;i>=0;i--){const o=parts[i];o.userData.l-=dt;o.position.addScaledVector(o.userData.v,dt);o.scale.setScalar(Math.max(.01,o.userData.l*1.4));if(o.userData.l<=0)del(parts,i);}
+
+  shake=Math.max(0,shake-dt*1.5);
+  cam.position.set(p.x*.35+(Math.random()-.5)*shake,2.6+p.y*.2+(Math.random()-.5)*shake,9);cam.lookAt(p.x*.2,.3+p.y*.2,-6);
+  ren.render(scene,cam);
+}
+loop();
+</script>
+</body>
+</html>
